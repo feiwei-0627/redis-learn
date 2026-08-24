@@ -1,0 +1,78 @@
+server:
+  port: 8080
+
+spring:
+  redis:
+    host: localhost # Redis服务器地址
+    database: 0 # Redis数据库索引（默认为0）
+    port: 6379 # Redis服务器连接端口
+    password: # Redis服务器连接密码（默认为空）
+    timeout: 3000ms # 连接超时时间
+    lettuce:
+      pool:
+        max-active: 8 # 连接池最大连接数
+        max-idle: 8 # 连接池最大空闲连接数
+        min-idle: 0 # 连接池最小空闲连接数
+        max-wait: -1ms # 连接池最大阻塞等待时间，负值表示没有限制
+    # ====================== 追加 Redisson 配置 ======================
+    redisson:
+      # 直接使用上面的 redis 配置，无需重复写 IP、端口、密码
+      config: |
+        singleServerConfig:
+          address: "redis://${spring.redis.host}:${spring.redis.port}"
+          password: "${spring.redis.password}"
+          database: ${spring.redis.database}
+          idleConnectionTimeout: 10000
+          connectTimeout: 10000
+          timeout: 3000
+          retryAttempts: 3
+          retryInterval: 1500
+          connectionMinimumIdleSize: 5
+          connectionPoolSize: 20
+        threads: 5
+        nettyThreads: 5
+        codec: !<org.redisson.codec.JsonJacksonCodec> {}
+
+  datasource:
+    url: jdbc:mysql://localhost:3306/mall?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+    username: root
+    password: root
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+
+# ========== Canal：MySQL binlog 订阅（生产级缓存最终一致） ==========
+# 监听 MySQL binlog，感知数据变更后自动删 Redis 缓存，不侵入业务代码。
+# 需要：1) MySQL 开启 binlog（见 LEARNING-NOTES） 2) 启动 canal server
+# 默认关闭，学习验证时把 enabled 改为 true 并启动 canal 即可。
+canal:
+  enabled: true          # true=启动canal客户端
+  host: 127.0.0.1         # canal server 地址
+  port: 11111             # canal server 端口
+  destination: example    # canal instance 名称
+  username: canal         # canal 内部账号
+  password: canal
+  subscribe: mall.pms_brand  # 监听表（库.表），多个用逗号分隔
+
+# ========== Redis 部署模式切换（顶层，真正生效，见 RedissonConfig.java） ==========
+# 本项目用 org.redisson:redisson（非 starter），RedissonClient 由代码构建，
+# 以下 redis.mode / redis.sentinel.* / redis.cluster.* 被 RedissonConfig 读取。
+#
+# 三种模式：
+#   single   单机（默认，学习/开发）
+#   sentinel 哨兵（主从 + 哨兵自动故障切换，需高可用）
+#   cluster  集群（分片存储，大数据量 + 高并发）
+redis:
+  mode: single
+  sentinel:
+    master-name: mymaster        # 哨兵里的主库名称
+    nodes: 127.0.0.1:26379,127.0.0.1:26380   # 哨兵节点（逗号分隔）
+  cluster:
+    nodes: 127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003  # 集群节点（逗号分隔，填部分即可）
+
+mybatis:
+  mapper-locations:
+    - classpath:dao/*.xml
+    - classpath*:com/**/mapper/*.xml
+
